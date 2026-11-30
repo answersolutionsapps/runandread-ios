@@ -88,6 +88,7 @@ struct DocumentPicker: UIViewControllerRepresentable {
 
 struct HomeScreenView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var textIsFocused: Bool
     @StateObject var viewModel: HomeScreenViewModel
     
@@ -108,47 +109,43 @@ var body: some View {
                     }
                 }
 
-            if viewModel.dataSource.isEmpty {
+            if viewModel.dataSource.isEmpty && viewModel.bookManager.isLibraryLoading {
+                // Still loading: no "open your first book" hint flashing under the spinner.
+                Color.clear
+            } else if viewModel.dataSource.isEmpty {
                 emptyLibraryView
             } else {
-                List {
-                    ForEach(viewModel.filteredBooks, id: \.id) { item in
-                        if let textBook = item as? Book {
-                            BookItemView(
-                                item: textBook,
-                                onSelect: {
-                                    viewModel.onSelectBook(book: item)
-                                })
-                            .onAppear {
-                                textBook.calculate { }
+                ScrollView {
+                    LazyVGrid(columns: bookColumns, spacing: UIConfig.smallSpace) {
+                        ForEach(viewModel.filteredBooks, id: \.id) { item in
+                            if let textBook = item as? Book {
+                                BookItemView(
+                                    item: textBook,
+                                    onSelect: {
+                                        viewModel.onSelectBook(book: item)
+                                    })
+                                .onAppear {
+                                    textBook.calculate { }
+                                }
+                            } else if let audioBook = item as? AudioBook {
+                                BookItemView(
+                                    item: audioBook,
+                                    onSelect: {
+                                        viewModel.onSelectBook(book: item)
+                                    })
+                                .onAppear {
+                                    audioBook.calculate { }
+                                }
                             }
-                            .padding(.horizontal, 8)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 0, trailing: 12))
-                            .background(Color.clear)
-                        } else if let audioBook = item as? AudioBook {
-                            BookItemView(
-                                item: audioBook,
-                                onSelect: {
-                                   viewModel.onSelectBook(book: item)
-                                })
-                            .onAppear {
-                                audioBook.calculate { }
-                            }
-                            .padding(.horizontal, 8)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 0, trailing: 12))
-                            .background(Color.clear)
-                        }else {
-                            EmptyView()
                         }
                     }
+                    .padding(.horizontal, UIConfig.normalSpace)
+                    .padding(.vertical, UIConfig.smallSpace)
                 }
-                .listStyle(.plain)
             }
         }
 
-        if viewModel.bookManager.inProgress {
+        if viewModel.bookManager.inProgress || viewModel.bookManager.isLibraryLoading {
             CustomActivityIndicator()
         }
     }
@@ -218,18 +215,36 @@ var body: some View {
     .onAppear {
         if !isPreview {
             viewModel.loadBooks()
+            // Cold launch from "Open in": the file arrived before this screen existed.
+            viewModel.onBackToForegraund()
         }
+    }
+    .onReceive(viewModel.openedFile) { _ in
+        viewModel.onBackToForegraund()
     }
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
         ToolbarItem(placement: .principal) {
             Text("Eyes-Free Library").font(.title2)
         }
+        // Every item has a title and a symbol: the system needs both to move the bar
+        // to the side of the screen on iPhone Duo.
+        ToolbarItem(placement: .topBarLeading) {
+            aboutButton
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            addButton
+        }
     }
-    .navigationBarItems(leading: aboutButton, trailing: addButton)
-    .navigationBarHidden(false)
     .navigationBarBackButtonHidden(true)
 }
+
+    /// One column on a narrow screen, two on a wide one (iPad, iPhone Duo open).
+    /// Two is even on purpose, so the columns land on either side of the Duo fold.
+    private var bookColumns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 2 : 1
+        return Array(repeating: GridItem(.flexible(), spacing: UIConfig.normalSpace, alignment: .top), count: count)
+    }
 
 
     private var emptyLibraryView: some View {
@@ -247,10 +262,9 @@ var body: some View {
 
     private var aboutButton: some View {
         Button(action: showAbout, label: {
-            Image(systemName: "info.square")
-                .tint(.primary)
-                    .imageScale(.large)
+            Label("About", systemImage: "info.square")
         })
+        .tint(.primary)
     }
 
     private var addButton: some View {
@@ -264,10 +278,9 @@ var body: some View {
                 Label("From Clipboard", systemImage: "doc.on.clipboard")
             }
         } label: {
-            Image(systemName: "plus")
-                .tint(.primary)
-                    .imageScale(.large)
+            Label("Add a book", systemImage: "plus")
         }
+        .tint(.primary)
     }
 
     private func showAbout() {

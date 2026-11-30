@@ -7,6 +7,7 @@
 
 import SwiftUI
 import AVFoundation
+import Combine
 
 class BookPlayerViewModel: ObservableObject {
     @Binding var path: NavigationPath
@@ -36,6 +37,9 @@ class BookPlayerViewModel: ObservableObject {
                 DispatchQueue.main.async {
                     let tts = TextToSpeechPlayer()
                     self.bookPlayer = tts
+                    tts.onPlayingChanged = { [weak self] playing in
+                        self?.playingChanged(playing)
+                    }
                     tts.setup(
                         currentBook: b,
                         onSetUp: { _, progress, currentWord, frame, indexInFrame in
@@ -47,6 +51,7 @@ class BookPlayerViewModel: ObservableObject {
                             self.currentTime = Float(currentWord)
                             self.bookManager.updateLastPosition(for: b.id, newPosition: currentWord)
                             self.isLoading = false
+                            self.fillBookmarkTexts()
                         },
                         progressCallback: { progress, currentWord, frame, indexInFrame in
                             DispatchQueue.main.async {
@@ -55,10 +60,14 @@ class BookPlayerViewModel: ObservableObject {
                                 self.currentWordIndexInFrame = indexInFrame
                                 self.currentTime = Float(currentWord)
                                 self.bookManager.updateLastPosition(for: b.id, newPosition: currentWord)
+                                self.bookManager.saveProgress(throttled: true)
                             }
                         },
                         onAddBookmarkCallback: {
+                            // Bookmark from the lock screen or a headset button.
                             self.bookManager.addABookmark()
+                            self.fillBookmarkTexts()
+                            self.bookManager.saveProgress()
                         }
                     )
                     self.currentFrame = []
@@ -68,6 +77,9 @@ class BookPlayerViewModel: ObservableObject {
                 DispatchQueue.main.async {
                     let audio = AudioBookPlayer()
                     self.bookPlayer = audio
+                    audio.onPlayingChanged = { [weak self] playing in
+                        self?.playingChanged(playing)
+                    }
                     audio.setup(
                         currentBook: b,
                         onSetUp: { _, durationString, duration, progress, elapsedTime, frame, indexInFrame in
@@ -79,6 +91,7 @@ class BookPlayerViewModel: ObservableObject {
                             self.currentTime = Float(elapsedTime)
                             self.bookManager.updateLastPosition(for: b.id, newPosition: Int(elapsedTime))
                             self.isLoading = false
+                            self.fillBookmarkTexts()
                         },
                         progressCallback: { progress, elapsedTime, frame, indexInFrame in
                             DispatchQueue.main.async {
@@ -87,10 +100,14 @@ class BookPlayerViewModel: ObservableObject {
                                 self.currentWordIndexInFrame = indexInFrame
                                 self.currentTime = Float(elapsedTime)
                                 self.bookManager.updateLastPosition(for: b.id, newPosition: Int(elapsedTime))
+                                self.bookManager.saveProgress(throttled: true)
                             }
                         },
                         onAddBookmarkCallback: {
+                            // Bookmark from the lock screen or a headset button.
                             self.bookManager.addABookmark()
+                            self.fillBookmarkTexts()
+                            self.bookManager.saveProgress()
                         }
                     )
                 }
@@ -125,23 +142,53 @@ class BookPlayerViewModel: ObservableObject {
         self.currentWordIndexInFrame = -1
     }
 
+    /// Fires when "Open in" hands a file to the app.
+    var openedFile: AnyPublisher<URL, Never> {
+        bookManager.$openedFilePath.compactMap { $0 }.receive(on: DispatchQueue.main).eraseToAnyPublisher()
+    }
+
     @MainActor func stopPlayer() {
         self.bookPlayer?.stop()
         self.isPlayingFlag = false
-        self.bookManager.persist { _ in
+        self.bookManager.saveProgress()
+    }
+
+    /// The play button follows the player, whoever started or stopped it:
+    /// the lock screen, a headset, a phone call or the end of the book.
+    private func playingChanged(_ playing: Bool) {
+        DispatchQueue.main.async {
+            self.isPlayingFlag = playing
+            if !playing {
+                // Paused or stopped is the moment a position is worth keeping.
+                self.bookManager.saveProgress()
+            }
         }
+    }
+
+    /// Gives bookmarks without a caption their time and a few words of text, then
+    /// redraws the list. A bookmark made from the lock screen has no caption yet,
+    /// and the list used to show it as an empty row.
+    private func fillBookmarkTexts() {
+        DispatchQueue.main.async {
+            guard let book = self.bookManager.currentBook else { return }
+            self.bookPlayer?.generateBookmarks(for: book)
+            self.objectWillChange.send()
+        }
+    }
+
+    /// The app is leaving the screen: it may be terminated without another chance to save.
+    @MainActor func onMovedToBackground() {
+        bookManager.saveProgress()
     }
 
     func onGoToLibrary() {
         self.currentFrame = []
         self.currentWordIndexInFrame = 0
-        self.bookManager.persist { _ in
-            DispatchQueue.main.async {
-                self.bookManager.deleteCurrentBook {
-                    self.path.removeLast()
-                    self.path.append(AppScreen.home)
-                }
-            }
+        self.bookManager.saveProgress()
+        self.bookManager.deleteCurrentBook {
+            // Back to the library that is already on the stack. Pushing a new one each
+            // time left every old screen alive and reloading in the background.
+            self.path = NavigationPath([AppScreen.home])
         }
     }
 
@@ -158,6 +205,7 @@ class BookPlayerViewModel: ObservableObject {
 
     func addBookmark() {
         self.bookManager.addABookmark()
+        self.bookManager.saveProgress()
     }
     
     @MainActor func isInitializing() -> Bool {
@@ -199,81 +247,17 @@ class BookPlayerViewModel: ObservableObject {
     @MainActor func onBookmarkSelect(bookmark: Bookmark) {
         bookPlayer?.definePosition(value: Int(bookmark.position))
         bookPlayer?.updateProgress()
-        bookPlayer?.playPause()
+        if bookPlayer?.isPlaying() == false {
+            bookPlayer?.playPause()
+        }
         self.isPlayingFlag = bookPlayer?.isPlaying() ?? false
     }
     
-    private func onFileSelected(fileURL: URL) {
-        DispatchQueue.main.async {
-            self.bookManager.inProgress = true
-        }
-        bookManager.loadText(from: fileURL) { bookFile, error in
-            guard let bookFile = bookFile else {
-                DispatchQueue.main.async {
-//                    self.errorMessage = error
-//                    self.showErrorMessage = true
-                    self.bookManager.inProgress = false
-                }
-                return
-            }
-            
-            if bookFile.content.isEmpty {
-                self.bookManager.defineAudioBookFields(bookFile: bookFile)
-//                self.bookManager.plainTextPartData =  bookFile.text
-//                self.bookManager.audioPath =  bookFile.audioPath
-//                self.bookManager.plainTextData = []
-//                self.bookManager.titleData = bookFile.title
-//                self.bookManager.authorData = bookFile.author
-                    let book = AudioBook(
-                        title: bookFile.title,
-                        author: bookFile.author,
-                        language: Locale(identifier: bookFile.language),
-                        voiceRate: bookFile.rate,
-                        parts: bookFile.text,
-                        audioFilePath: bookFile.audioPath,
-                        voice: bookFile.voice,
-                        model: bookFile.model,
-                        book_source: bookFile.book_source
-                    )
-                    
-                    self.bookManager.saveAudioBookToLibrary(book: book) { result in
-                        switch result {
-                        case .success(let fileURL):
-                            print("Book saved successfully at: \(fileURL.path)")
-                            self.bookManager.saveCurrentBook(book: book) {
-                                DispatchQueue.main.async {
-                                    self.path.append(AppScreen.player)
-                                }
-                            }
-                        case .failure(let error):
-                            print("Failed to save book: \(error.localizedDescription)")
-                        }
-                    }
-            } else {
-                self.bookManager.defineTextBookFields(bookFile: bookFile)
-//                self.bookManager.audioPath = nil
-//                self.bookManager.plainTextPartData = []
-//                self.bookManager.plainTextData =  bookFile.content
-//                self.bookManager.plainTextData.append("This text has been narrated by the Run and Read app! We hope you enjoyed listening!")
-//                self.bookManager.titleData = bookFile.title
-//                self.bookManager.authorData = bookFile.author
-                
-                DispatchQueue.main.async {
-                    self.path.append(AppScreen.newBook)
-                    
-                    DispatchQueue.main.async {
-                        self.bookManager.inProgress = false
-                    }
-                    
-                }
-            }
-        }
-    }
-    
+    /// A file was handed to the app while a book is open: close the book and let the
+    /// library import it, the same way as any other new file.
     func onBackToForegraund() {
-        if let url = bookManager.openedFilePath {
-            onFileSelected(fileURL: url)
+        if bookManager.openedFilePath != nil {
+            onGoToLibrary()
         }
     }
 }
-

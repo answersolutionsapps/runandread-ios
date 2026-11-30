@@ -86,6 +86,7 @@ class Book: RunAndReadBook {
         let fallbackLangs = [language.identifier, "en-US", "en-GB", Locale.current.identifier]
         let fallbackVoice = fallbackLangs.compactMap { AVSpeechSynthesisVoice(language: $0) }.first
         self.voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier ?? "") ??
+                     VoiceCatalog.bestVoice(for: language) ??
                      fallbackVoice ??
                      AVSpeechSynthesisVoice.speechVoices().first ??
                      AVSpeechSynthesisVoice()
@@ -118,7 +119,10 @@ class Book: RunAndReadBook {
         let voiceIdentifier = try container.decodeIfPresent(String.self, forKey: .voiceIdentifier)
         let fallbackLangs = [languageIdentifier, "en-US", "en-GB", Locale.current.identifier]
         let fallbackVoice = fallbackLangs.compactMap { AVSpeechSynthesisVoice(language: $0) }.first
+        // No saved voice (sample books) or the voice was removed from the device:
+        // use the best voice installed for the book's language.
         voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier ?? "") ??
+                VoiceCatalog.bestVoice(for: language) ??
                 fallbackVoice ??
                 AVSpeechSynthesisVoice.speechVoices().first ??
                 AVSpeechSynthesisVoice()
@@ -151,7 +155,7 @@ class Book: RunAndReadBook {
     
     func calculate(completed: @escaping ()->Void) {
         self.isCalculating = true
-        DispatchQueue.global(qos: .background).async {
+        DispatchQueue.global(qos: .utility).async {
             let words: [String] = self.text.flatMap {
                 $0.cleanedForTTS().components(separatedBy: .whitespacesAndNewlines)
             }

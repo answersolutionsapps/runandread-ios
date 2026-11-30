@@ -71,6 +71,10 @@ extension Float {
             return 1.50
         case 0.55:
             return 1.25
+        case 0.52:
+            return 1.1
+        case 0.48:
+            return 0.9
         case 0.45:
             return 0.75
         case 0.40:
@@ -93,6 +97,10 @@ extension Float {
             return 0.60
         case 1.25:
             return 0.55
+        case 1.10:
+            return 0.52
+        case 0.90:
+            return 0.48
         case 0.75:
             return 0.45
         case 0.50:

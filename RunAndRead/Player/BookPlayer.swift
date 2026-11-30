@@ -10,6 +10,9 @@ import Foundation
 protocol BookPlayer {
     // Core transport controls
     func playPause()
+    func pause()
+    /// Called whenever playback starts or stops, whatever caused it.
+    var onPlayingChanged: ((Bool) -> Void)? { get set }
     func rewind()
     func fastForward()
     func isPlaying() -> Bool
