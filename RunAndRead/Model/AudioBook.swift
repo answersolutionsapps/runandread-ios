@@ -27,7 +27,7 @@ extension AudioBook {
     func calculate(completed: @escaping () -> Void) {
         self.isCalculating = true
         
-        DispatchQueue.global(qos: .background).async {
+        DispatchQueue.global(qos: .utility).async {
             guard let audioFileURL = self.pathToAudio() else {
                 nprint("❌ File not found at \(self.audioFilePath)")
                 DispatchQueue.main.async {

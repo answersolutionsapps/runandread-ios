@@ -25,6 +25,9 @@ struct AudioBookFileJson: Codable {
 
 
 struct BookFile: Codable {
+    /// True for a .randr audiobook, false for a book the app reads aloud itself.
+    var isAudioBook: Bool { !audioPath.isEmpty }
+
     let title: String
     let author: String
     let content: [String]
@@ -38,12 +41,32 @@ struct BookFile: Codable {
     let book_source: String
 }
 
-enum ExtractionError: Error {
+enum ExtractionError: LocalizedError {
     case invalidFileName
     case zipExtractionFailed
     case missingFiles
     case invalidJSON
     case fileCopyFailed
+    case unsupportedFormat
+    case unreadableText
+    case noText
+    case brokenEPUB
+    case unreadablePDF
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidFileName: return "The file name could not be read."
+        case .zipExtractionFailed: return "The file could not be unpacked. It may be damaged."
+        case .missingFiles: return "This is not a complete Run & Read audiobook: book.json or audio.mp3 is missing."
+        case .invalidJSON: return "The audiobook description (book.json) could not be read."
+        case .fileCopyFailed: return "The audio could not be saved. Check the free space on the device."
+        case .unsupportedFormat: return "This file type is not supported. Open a TXT, EPUB, PDF or RANDR file."
+        case .unreadableText: return "The text encoding of this file could not be recognized."
+        case .noText: return "No readable text was found in this file. A scanned PDF or a picture book has no text to read aloud."
+        case .brokenEPUB: return "This EPUB could not be read. It may be damaged or protected."
+        case .unreadablePDF: return "This PDF could not be opened. It may be damaged or password protected."
+        }
+    }
 }
 
 class FileTextExtractor {
@@ -53,108 +76,98 @@ class FileTextExtractor {
         return try await extractTextFromHTML(url: fileURL)
     }
 
-    // MARK: - Issue 3 fix: converted from AnyPublisher<BookFile,Error> to async throws
     static func extractText(from fileURL: URL) async throws -> BookFile {
+        // A file opened in place from Files or another app is only readable inside this scope.
+        let scoped = fileURL.startAccessingSecurityScopedResource()
+        defer {
+            if scoped {
+                fileURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let book: BookFile
         switch fileURL.pathExtension.lowercased() {
         case "randr":
             return try extractAudioBookFromRANDR(fileURL)
         case "epub":
-            return try extractTextFromEPUB(fileURL)
+            book = try extractTextFromEPUB(fileURL)
         case "txt":
-            let text = try String(contentsOf: fileURL, encoding: .utf8)
-            return BookFile(
-                title: "",
-                author: "",
-                content: [text],
-                audioPath: "",
-                text: [],
-                language: "en_US",
-                rate: 1.0,
-                voice: "Unknown",
-                model: "Unknown",
-                book_source: "Unknown"
-            )
+            book = try extractTextFromTXT(fileURL)
         case "pdf":
-            return try extractTextFromPDF(fileURL)
+            book = try extractTextFromPDF(fileURL)
         default:
-            throw NSError(domain: "Unsupported file format", code: 0, userInfo: nil)
+            throw ExtractionError.unsupportedFormat
         }
+        // Without this check an empty result was saved as a broken audiobook.
+        guard book.content.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw ExtractionError.noText
+        }
+        return book
     }
 
-    // MARK: - Issue 6 fix: replaced var book: AudioBookFileJson? = nil + force-unwraps with let + do/catch
-    static func extractAudioBookFromRANDR(_ fileURL: URL) throws -> BookFile {
-        guard !fileURL.absoluteString.contains(" ") else {
-            throw NSError(domain: "FileError", code: 236, userInfo: [NSLocalizedDescriptionKey: "Spaces in file name"])
-        }
+    /// A fresh folder under the system temp directory. Archives are unpacked here, never
+    /// into Documents: a folder named after the file could collide with the app's own
+    /// "library" or "audio" folders.
+    private static func makeScratchDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
 
-        let fileName = fileURL.lastPathComponent
-        let fileNameWithoutExtension = fileURL.deletingPathExtension().lastPathComponent
-        let rootDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let extractionDirectory = rootDirectory.appendingPathComponent("temp_extracted_\(fileNameWithoutExtension)")
-
-        let fileManager = FileManager.default
-
-        // Ensure clean extraction directory
-        if fileManager.fileExists(atPath: extractionDirectory.path) {
-            do {
-                try fileManager.removeItem(at: extractionDirectory)
-            } catch {
-                throw NSError(domain: "FileError", code: 237, userInfo: [NSLocalizedDescriptionKey: "Failed to remove existing extraction directory: \(error)"])
+    private static func findFile(named name: String, under directory: URL) -> URL? {
+        let enumerator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)
+        while let url = enumerator?.nextObject() as? URL {
+            // macOS zip tools add a __MACOSX folder with shadow copies of every file.
+            if url.lastPathComponent == name && !url.pathComponents.contains("__MACOSX") {
+                return url
             }
         }
+        return nil
+    }
 
+    static func extractAudioBookFromRANDR(_ fileURL: URL) throws -> BookFile {
+        let fileManager = FileManager.default
+        let extractionDirectory: URL
         do {
-            try fileManager.createDirectory(at: extractionDirectory, withIntermediateDirectories: true)
+            extractionDirectory = try makeScratchDirectory()
             try fileManager.unzipItem(at: fileURL, to: extractionDirectory)
         } catch {
             throw ExtractionError.zipExtractionFailed
         }
-
-        let extractedFiles = try fileManager.contentsOfDirectory(at: extractionDirectory.appendingPathComponent(fileName), includingPropertiesForKeys: nil)
-
-        guard let bookJSONURL = extractedFiles.first(where: { $0.lastPathComponent == "book.json" }),
-              let audioFileURL = extractedFiles.first(where: { $0.lastPathComponent == "audio.mp3" }) else {
+        defer {
             try? fileManager.removeItem(at: extractionDirectory)
+        }
+
+        // Found by name wherever they are, so a renamed .randr file still imports.
+        guard let bookJSONURL = findFile(named: "book.json", under: extractionDirectory),
+              let audioFileURL = findFile(named: "audio.mp3", under: extractionDirectory) else {
             throw ExtractionError.missingFiles
         }
 
-        let jsonData = try Data(contentsOf: bookJSONURL)
-        // Issue 6: use let + do/catch so no force-unwrap is needed below
         let book: AudioBookFileJson
         do {
-            book = try JSONDecoder().decode(AudioBookFileJson.self, from: jsonData)
+            book = try JSONDecoder().decode(AudioBookFileJson.self, from: Data(contentsOf: bookJSONURL))
         } catch {
-            try? fileManager.removeItem(at: extractionDirectory)
-            print(error)
             throw ExtractionError.invalidJSON
         }
 
-        let audioDestination = rootDirectory.appendingPathComponent("audio/\(fileNameWithoutExtension)/")
-        let finalAudioPath = audioDestination.appendingPathComponent("audio.mp3")
-
+        // One folder per import. Keyed by file name, two books called the same
+        // shared one audio file and deleting either removed the audio of both.
+        let rootDirectory = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let relativeAudioPath = "audio/\(UUID().uuidString)/audio.mp3"
+        let finalAudioPath = rootDirectory.appendingPathComponent(relativeAudioPath)
         do {
-            try fileManager.createDirectory(at: audioDestination, withIntermediateDirectories: true)
-            if fileManager.fileExists(atPath: finalAudioPath.path) {
-                try fileManager.removeItem(at: finalAudioPath)
-            }
+            try fileManager.createDirectory(at: finalAudioPath.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fileManager.moveItem(at: audioFileURL, to: finalAudioPath)
         } catch {
-            try? fileManager.removeItem(at: extractionDirectory)
             throw ExtractionError.fileCopyFailed
-        }
-
-        // Clean up extraction directory
-        do {
-            try fileManager.removeItem(at: extractionDirectory)
-        } catch {
-            throw NSError(domain: "FileError", code: 238, userInfo: [NSLocalizedDescriptionKey: "Failed to remove extraction directory: \(error)"])
         }
 
         return BookFile(
             title: book.title,
             author: book.author,
             content: [],
-            audioPath: "audio/\(fileNameWithoutExtension)/audio.mp3",
+            audioPath: relativeAudioPath,
             text: book.text,
             language: book.language,
             rate: book.rate,
@@ -164,36 +177,34 @@ class FileTextExtractor {
         )
     }
 
+    // Front and back matter that is not worth reading aloud. Whole file names only:
+    // matching "section" or "title" anywhere in the name dropped every chapter of
+    // books whose files are called Section0001.xhtml.
+    private static let skippedEPUBFiles: Set<String> = [
+        "cover", "titlepage", "title", "halftitlepage", "colophon", "imprint",
+        "copyright", "uncopyright", "endnotes", "toc", "nav"
+    ]
 
-    static func extractContent(document: EPUBDocument?) -> [String] {
-        guard let document = document else {
-            print("Unable to find the EPUB file.")
-            return []
-        }
-        guard let bundle = Bundle(path: document.contentDirectory.path()) else {
-            print("EPUB unresolved.")
-            return []
-        }
-        let contentFiles = document.spine.items.compactMap { item in
-            if let manifestItem = document.manifest.items.first(where: { (_, value) in item.idref == value.id }) {
-                return bundle.bundleURL.appendingPathComponent(manifestItem.value.path)
-            } else {
+    static func extractContent(document: EPUBDocument) -> [String] {
+        let contentFiles: [URL] = document.spine.items.compactMap { item in
+            guard let manifestItem = document.manifest.items.first(where: { $0.value.id == item.idref })?.value else {
                 return nil
             }
+            let path = manifestItem.path.removingPercentEncoding ?? manifestItem.path
+            return document.contentDirectory.appendingPathComponent(path)
         }
 
-        let strippedSections: [String] = [
-            "title", "section", "cover", "colophon", "imprint", "endnote", "copyright"
-        ]
         return contentFiles
                 .filter { url in
-                    let lastPathComponent = url.deletingPathExtension().lastPathComponent.lowercased()
-                    return !strippedSections.contains(where: lastPathComponent.contains)
+                    !skippedEPUBFiles.contains(url.deletingPathExtension().lastPathComponent.lowercased())
                 }
-                .flatMap { url in
+                .flatMap { url -> [String] in
+                    guard let html = try? readText(at: url) else {
+                        return []
+                    }
                     do {
                         return try SwiftSoup
-                                .parse(String(contentsOf: url, encoding: .utf8))
+                                .parse(html)
                                 .select("p,h1,h2,h3,h4,h5,h6,pre")
                                 .compactMap {
                                     try $0.text().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -202,21 +213,30 @@ class FileTextExtractor {
                                     !$0.isEmpty
                                 }
                     } catch {
-                        print("XML File not loaded")
                         return []
                     }
                 }
     }
 
     static func extractTextFromEPUB(_ fileURL: URL) throws -> BookFile {
-        guard !fileURL.absoluteString.contains(" ") else {
-            throw NSError(domain: "FileError", code: 236, userInfo: [NSLocalizedDescriptionKey: "Spaces in file name"])
+        let fileManager = FileManager.default
+        // Unpacked here with ZIPFoundation, which refuses entries that point outside
+        // the destination folder, then parsed from the folder.
+        let extractionDirectory: URL
+        do {
+            extractionDirectory = try makeScratchDirectory()
+            try fileManager.unzipItem(at: fileURL, to: extractionDirectory)
+        } catch {
+            throw ExtractionError.zipExtractionFailed
+        }
+        defer {
+            try? fileManager.removeItem(at: extractionDirectory)
         }
 
-        guard let document = EPUBDocument(url: fileURL) else {
-            throw NSError(domain: "EPUBError", code: 235, userInfo: [NSLocalizedDescriptionKey: "Broken EPUB document"])
+        guard let document = EPUBDocument(url: extractionDirectory) else {
+            throw ExtractionError.brokenEPUB
         }
-        let book = BookFile(
+        return BookFile(
                 title: document.title ?? "Unknown",
                 author: document.author ?? "Unknown",
                 content: extractContent(document: document),
@@ -228,20 +248,63 @@ class FileTextExtractor {
                 model: "Unknown",
                 book_source: "Unknown"
         )
-        let fileManager = FileManager.default
-        let tempFolderURL = document.directory
-        do {
-            try fileManager.removeItem(at: tempFolderURL)
-        } catch {
-            print("Failed to delete the temporary folder: \(error)")
-        }
+    }
 
-        return book
+    /// Reads a text file whatever its encoding: UTF-8 first, then whatever Foundation detects
+    /// (UTF-16, Windows-1251, Latin-1 and others).
+    static func readText(at url: URL) throws -> String {
+        let data = try Data(contentsOf: url)
+        if let text = String(data: data, encoding: .utf8) {
+            return text
+        }
+        var converted: NSString?
+        let encoding = NSString.stringEncoding(for: data, encodingOptions: nil, convertedString: &converted, usedLossyConversion: nil)
+        if encoding != 0, let converted {
+            return converted as String
+        }
+        throw ExtractionError.unreadableText
+    }
+
+    /// Splits plain text into pages of whole paragraphs, about `pageLength` characters each.
+    static func pages(from text: String, pageLength: Int = 2000) -> [String] {
+        var pages: [String] = []
+        var current = ""
+        for paragraph in text.components(separatedBy: .newlines) {
+            let trimmed = paragraph.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                continue
+            }
+            if !current.isEmpty && current.count + trimmed.count > pageLength {
+                pages.append(current)
+                current = ""
+            }
+            current += current.isEmpty ? trimmed : "\n" + trimmed
+        }
+        if !current.isEmpty {
+            pages.append(current)
+        }
+        return pages
+    }
+
+    static func extractTextFromTXT(_ fileURL: URL) throws -> BookFile {
+        let text = try readText(at: fileURL)
+        return BookFile(
+            title: fileURL.deletingPathExtension().lastPathComponent,
+            author: "",
+            content: pages(from: text),
+            audioPath: "",
+            text: [],
+            language: "en_US",
+            rate: 1.0,
+            voice: "Unknown",
+            model: "Unknown",
+            book_source: "Unknown"
+        )
     }
 
     static func extractTextFromPDF(_ fileURL: URL) throws -> BookFile {
-        guard let document = PDFDocument(url: fileURL) else {
-            throw NSError(domain: "PDFError", code: 237, userInfo: [NSLocalizedDescriptionKey: "Unable to open PDF document"])
+        guard let document = PDFDocument(url: fileURL), !document.isLocked else {
+            throw ExtractionError.unreadablePDF
         }
         var content = [String]()
         let pageCount = document.pageCount

@@ -46,6 +46,8 @@ struct SplashScreenView: View {
     @EnvironmentObject var simplePlayer: SimpleTTSPlayer
     @State private var path = NavigationPath()
     @State private var showSplash = true
+    @State private var splashTimeIsUp = false
+    @State private var currentBookIsLoaded = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -53,14 +55,8 @@ struct SplashScreenView: View {
                 splashContent
                         .onAppear {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                                withAnimation {
-                                    showSplash = false
-                                    if bookManager.currentBook == nil || bookManager.openedFilePath != nil {
-                                        path.append(AppScreen.home)
-                                    } else {
-                                        path.append(AppScreen.player)
-                                    }
-                                }
+                                splashTimeIsUp = true
+                                leaveSplashIfReady()
                             }
                         }
             } else {
@@ -98,6 +94,21 @@ struct SplashScreenView: View {
         }
     }
 
+    /// Leaves the splash once it has been shown long enough and the last book is known.
+    /// Deciding on the timer alone sent a slow start to the library instead of back
+    /// into the book that was being read.
+    private func leaveSplashIfReady() {
+        guard showSplash, splashTimeIsUp, currentBookIsLoaded else { return }
+        withAnimation {
+            showSplash = false
+            if bookManager.currentBook == nil || bookManager.openedFilePath != nil {
+                path.append(AppScreen.home)
+            } else {
+                path = NavigationPath([AppScreen.home, AppScreen.player])
+            }
+        }
+    }
+
     private var splashContent: some View {
         ZStack {
             Color(.surface)
@@ -131,7 +142,8 @@ struct SplashScreenView: View {
             }
                     .task {
                         bookManager.loadCurrentBook {
-
+                            currentBookIsLoaded = true
+                            leaveSplashIfReady()
                         }
                     }
                     .padding()

@@ -3,38 +3,20 @@ import AVFoundation
 
 struct BookPlayerView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @StateObject var viewModel: BookPlayerViewModel
 
     var body: some View {
-        ZStack {
-            VStack(spacing: 20) {
-                VStack {
-                    if let book = viewModel.currentBook() {
-                        BookmarkListView(book: book)
-                        Divider()
-                        BookCoverDetailsView(book: book)
-                        PositionSliderView(book: book)
-                        Divider()
-                        HorizontalyScrolledTextView(
-                            highlite: (book is Book),
-                                words: viewModel.currentFrame,
-                                index: viewModel.currentWordIndexInFrame,
-                                locale: book.language)
-                                .frame(maxWidth: .infinity, maxHeight: 60)
-                        Divider()
-                        PlaybackControllsView(book: book)
-                    } else if viewModel.isInitializing() {
-                        Spacer()
-                        Text("Loading...")
-                        Spacer()
-                    } else {
-                        Spacer()
-                        Text("Error: No book found")
-                                .foregroundColor(.red)
-                        Spacer()
-                    }
-                }
-                        .padding()
+        Group {
+            if let book = viewModel.currentBook() {
+                playerLayout(book: book)
+            } else if viewModel.isInitializing() {
+                Text("Loading...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Text("Error: No book found")
+                    .foregroundColor(.red)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
                 .onAppear {
@@ -52,7 +34,7 @@ struct BookPlayerView: View {
                     case .inactive:
                         nprint("App is inactive")
                     case .background:
-                        nprint("App is in the background")
+                        viewModel.onMovedToBackground()
                     @unknown default:
                         nprint("Unknown scene phase")
                     }
@@ -60,23 +42,71 @@ struct BookPlayerView: View {
                 .onDisappear {
                     viewModel.stopPlayer()
                 }
+                .onReceive(viewModel.openedFile) { _ in
+                    viewModel.onBackToForegraund()
+                }
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationBarItems(
-                        leading:
+                .toolbar {
+                    // Title plus symbol on every item, so the bar can stand on the side
+                    // of the screen on iPhone Duo. A text-only item never goes vertical.
+                    ToolbarItem(placement: .topBarLeading) {
                         Button(action: {
                             viewModel.onGoToLibrary()
                         }, label: {
-                            Text("Library").font(UIConfig.buttonFont)
-                        }),
-                        trailing:
+                            Label("Library", systemImage: "books.vertical")
+                        })
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button(action: {
                             viewModel.onEditAction()
                         }, label: {
-                            Text("Settings").font(UIConfig.buttonFont)
+                            Label("Settings", systemImage: "gearshape")
                         })
-                )
-                .navigationBarHidden(false)
+                    }
+                }
                 .navigationBarBackButtonHidden(true)
+    }
+
+    /// Bookmarks and player controls.
+    /// Narrow screen: stacked, the bookmark list takes whatever height the controls leave.
+    /// Wide screen (iPad, iPhone Duo open): side by side in two equal halves, so the
+    /// divider sits on the Duo fold and neither half is split by it.
+    @ViewBuilder
+    private func playerLayout(book: any RunAndReadBook) -> some View {
+        if horizontalSizeClass == .regular {
+            HStack(spacing: 0) {
+                BookmarkListView(book: book)
+                    .frame(maxWidth: .infinity)
+                Divider()
+                controlsPane(book: book)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            VStack(spacing: 0) {
+                BookmarkListView(book: book)
+                Divider()
+                controlsPane(book: book)
+            }
+        }
+    }
+
+    private func controlsPane(book: any RunAndReadBook) -> some View {
+        VStack {
+            BookCoverDetailsView(book: book)
+            PositionSliderView(book: book)
+            Divider()
+            HorizontalyScrolledTextView(
+                highlite: (book is Book),
+                words: viewModel.currentFrame,
+                index: viewModel.currentWordIndexInFrame,
+                locale: book.language)
+            .frame(maxWidth: .infinity, maxHeight: 60)
+            Divider()
+            PlaybackControllsView(book: book)
+        }
+        .padding()
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 
     private func BookCoverDetailsView(book: any RunAndReadBook) -> some View {

@@ -76,7 +76,7 @@ struct BookSettingsView: View {
                     }
                     Divider()
                     HStack {
-                        Text("Naration Voice")
+                        Text("Narration Voice")
                             .font(.headline)
                         ImageButtonView(
                             imageName: "play.circle.fill",
@@ -167,6 +167,9 @@ struct BookSettingsView: View {
                     }
                 }
                         .padding()
+                        // Readable column on wide screens instead of edge to edge fields.
+                        .frame(maxWidth: 700)
+                        .frame(maxWidth: .infinity)
             }
                     .textFieldAlert(
                             isPresented: $viewModel.isPresentingConfirm,
@@ -185,31 +188,21 @@ struct BookSettingsView: View {
                         viewModel.loadBookData(isPreview: isPreview)
                     }
                     .navigationBarTitleDisplayMode(.inline)
+                    .navigationTitle("Book Settings")
                     .toolbar {
-                        ToolbarItem(placement: .principal) {
-                            HStack {
-                                Spacer()
-                                Text("Book Settings").font(.title2)
-                                Spacer()
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") {
+                                viewModel.onCancel()
                             }
-                            .tint(.background)
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") {
+                                viewModel.saveBook()
+                            }
+                            .disabled(viewModel.invalidBook())
                         }
                     }
                     .navigationBarBackButtonHidden(true)
-                    .navigationBarItems(
-                            leading:
-                            Button(action: {
-                                viewModel.onCancel()
-                            }, label: {
-                                Text("Cancel").font(UIConfig.buttonFont)
-                            }),
-                            trailing: Button(action: {
-                                viewModel.saveBook()
-
-                            }, label: {
-                                Text("Save").font(UIConfig.buttonFont)
-                            }).disabled(viewModel.invalidBook())
-                    )
                     .sheet(isPresented: $viewModel.showLanguagePicker) {
                         LanguagePicker(viewModel: viewModel)
                     }
