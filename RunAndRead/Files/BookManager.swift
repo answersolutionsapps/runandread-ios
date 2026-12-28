@@ -527,18 +527,4 @@ class BookManager: ObservableObject {
             }
         }
     }
-
-    func loadText2(from fileURL: URL, onLoaded: @escaping (BookFile?, String?) -> Void) {
-        inProgress = true
-        Task.detached(priority: .userInitiated) {
-            do {
-                let bookFile = try await FileTextExtractor.extractTextFromWeb(from: fileURL)
-                await MainActor.run { onLoaded(bookFile, nil) }
-            } catch {
-                let message = "Error extracting text: \(error)"
-                print(message)
-                await MainActor.run { onLoaded(nil, message) }
-            }
-        }
-    }
 }

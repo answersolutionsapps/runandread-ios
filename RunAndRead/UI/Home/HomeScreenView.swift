@@ -199,6 +199,9 @@ var body: some View {
             nprint("Error: \(error.localizedDescription)")
         })
     }
+    .sheet(isPresented: $viewModel.showArticleImport) {
+        ArticleImportView(onSelect: viewModel.onArticleSelected)
+    }
     .onChange(of: scenePhase) { newPhase in
         switch newPhase {
         case .active:
@@ -276,6 +279,9 @@ var body: some View {
             }
             Button(action: pasteFromClipboard) {
                 Label("From Clipboard", systemImage: "doc.on.clipboard")
+            }
+            Button(action: { viewModel.showArticleImport = true }) {
+                Label("From Link", systemImage: "link")
             }
         } label: {
             Label("Add a book", systemImage: "plus")
