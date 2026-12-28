@@ -124,7 +124,8 @@ var body: some View {
                                     onSelect: {
                                         viewModel.onSelectBook(book: item)
                                     })
-                                .onAppear {
+                                // Also when the library is reloaded: the row stays, the book in it is new.
+                                .task(id: ObjectIdentifier(textBook)) {
                                     textBook.calculate { }
                                 }
                             } else if let audioBook = item as? AudioBook {
@@ -133,7 +134,8 @@ var body: some View {
                                     onSelect: {
                                         viewModel.onSelectBook(book: item)
                                     })
-                                .onAppear {
+                                // Also when the library is reloaded: the row stays, the book in it is new.
+                                .task(id: ObjectIdentifier(audioBook)) {
                                     audioBook.calculate { }
                                 }
                             }
@@ -217,10 +219,13 @@ var body: some View {
     }
     .onAppear {
         if !isPreview {
-            viewModel.loadBooks()
+            viewModel.onLibraryAppear()
             // Cold launch from "Open in": the file arrived before this screen existed.
             viewModel.onBackToForegraund()
         }
+    }
+    .onReceive(viewModel.closedBook) { _ in
+        viewModel.loadBooks()
     }
     .onReceive(viewModel.openedFile) { _ in
         viewModel.onBackToForegraund()

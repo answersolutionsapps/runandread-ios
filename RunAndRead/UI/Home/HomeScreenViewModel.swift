@@ -77,6 +77,20 @@ class HomeScreenViewModel: ObservableObject {
 //        }
 //    }
 
+    /// The library came on screen. Closing a book may have started a load just before.
+    func onLibraryAppear() {
+        if !bookManager.isLibraryLoading {
+            loadBooks()
+        }
+    }
+
+    /// Fires when the open book is closed. When the app starts straight in the player, the
+    /// library under it has already appeared and does not appear again on the way back, so
+    /// it kept showing the old position and length.
+    var closedBook: AnyPublisher<Void, Never> {
+        bookManager.$currentBook.dropFirst().filter { $0 == nil }.map { _ in }.eraseToAnyPublisher()
+    }
+
     /// Fires when "Open in" hands a file to the app.
     var openedFile: AnyPublisher<URL, Never> {
         bookManager.$openedFilePath.compactMap { $0 }.receive(on: DispatchQueue.main).eraseToAnyPublisher()
