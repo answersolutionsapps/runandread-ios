@@ -10,8 +10,9 @@ import SwiftUI
 struct AboutScreenView: View {
     
     var body: some View {
-        NavigationView {
-            ScrollView {
+        // No navigation container here: the screen is pushed onto the app's NavigationStack.
+        // A second one nested inside it drew two bars on top of each other.
+        ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // Main Description
                     Text("""
@@ -137,12 +138,16 @@ Run & Read is committed to respecting intellectual property rights. Please use t
                     
                 }
                 .padding()
-            }
-            .navigationTitle("About")
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
         }
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 #Preview {
-    AboutScreenView().preferredColorScheme(.dark)
+    NavigationStack {
+        AboutScreenView()
+    }.preferredColorScheme(.dark)
 }

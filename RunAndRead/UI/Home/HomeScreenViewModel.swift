@@ -8,6 +8,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
+import Combine
 
 class HomeScreenViewModel: ObservableObject {
     
@@ -30,7 +31,7 @@ class HomeScreenViewModel: ObservableObject {
     }
     
     var dataSource: [any RunAndReadBook] {
-        return bookManager.library.isEmpty ? bookManager.libraryDefault : bookManager.library
+        return bookManager.library
     }
     
     private func updateFilteredBooks() {
@@ -105,6 +106,18 @@ class HomeScreenViewModel: ObservableObject {
         }
     }
     
+    /// Fires when "Open in" hands a file to the app.
+    var openedFile: AnyPublisher<URL, Never> {
+        bookManager.$openedFilePath.compactMap { $0 }.receive(on: DispatchQueue.main).eraseToAnyPublisher()
+    }
+
+    /// A new book is being created: forget the book that was open, or the settings
+    /// screen would show and overwrite that one instead.
+    private func startNewBook() {
+        bookManager.currentBook = nil
+        bookManager.currentBookId = nil
+    }
+
     func onSelectBook(book: any RunAndReadBook) {
         bookManager.saveCurrentBook(book: book) {
             DispatchQueue.main.async {
@@ -127,7 +140,7 @@ class HomeScreenViewModel: ObservableObject {
                 return
             }
             
-            if bookFile.content.isEmpty {
+            if bookFile.isAudioBook {
 //                self.bookManager.plainTextPartData =  bookFile.text
 //                self.bookManager.audioPath =  bookFile.audioPath
 //                self.bookManager.plainTextData = []
@@ -162,6 +175,7 @@ class HomeScreenViewModel: ObservableObject {
                         }
                     }
             } else {
+                self.startNewBook()
                 self.bookManager.defineTextBookFields(bookFile: bookFile)
                 
 //                self.bookManager.audioPath = nil
@@ -184,7 +198,7 @@ class HomeScreenViewModel: ObservableObject {
     }
     
     func onBackToForegraund() {
-        if let url = bookManager.openedFilePath {
+        if let url = bookManager.takeOpenedFile() {
             onFileSelected(fileURL: url)
             
 //            if url.absoluteString.hasSuffix(".randr") {
@@ -203,7 +217,7 @@ class HomeScreenViewModel: ObservableObject {
 //                        return
 //                    }
 //                    
-//                    if bookFile.content.isEmpty {
+//                    if bookFile.isAudioBook {
 //                        self.bookManager.plainTextPartData =  bookFile.text
 //                        self.bookManager.audioPath =  bookFile.audioPath
 //                        self.bookManager.plainTextData = []
@@ -228,7 +242,13 @@ class HomeScreenViewModel: ObservableObject {
     }
     
     func onPasteFromClipboard(text: String) {
-        bookManager.plainTextData = [text, "Narrated by Run and Read!"]
+        startNewBook()
+        // Through the same path as a file, so stale title, author and audio fields
+        // from an earlier import are cleared and the language is detected.
+        bookManager.defineTextBookFields(bookFile: BookFile(
+            title: "", author: "", content: FileTextExtractor.pages(from: text),
+            audioPath: "", text: [], language: "en_US", rate: 1.0,
+            voice: "Unknown", model: "Unknown", book_source: "Unknown"))
         path.append(AppScreen.newBook)
     }
     

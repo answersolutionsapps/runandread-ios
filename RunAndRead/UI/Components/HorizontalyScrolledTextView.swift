@@ -37,9 +37,9 @@ struct HorizontalyScrolledTextView: View {
                     ForEach(words.indices, id: \.self) { index in
                         Text(words[index])
                             .font(.title2)
-                            .fontWeight(index == (idx - 1) && highlite ? .bold : .regular)
-                            .foregroundColor(index == (idx - 1) && highlite ? .background : .primary)
-                            .background(index == (idx - 1) && highlite ? .accentColor : Color.clear)
+                            .fontWeight(index == idx && highlite ? .bold : .regular)
+                            .foregroundColor(index == idx && highlite ? .background : .primary)
+                            .background(index == idx && highlite ? .accentColor : Color.clear)
                             .id(index) // Assign an ID for scrolling
                     }
                 }

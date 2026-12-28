@@ -133,6 +133,20 @@ class SimpleTTSPlayer: NSObject, ObservableObject {
         }
     }
 
+    /// Stops whatever is being spoken and speaks `text` from the start.
+    func previewText(text: String, voice: AVSpeechSynthesisVoice, rate: Float) {
+        speechSynthesizer.stopSpeaking(at: .immediate)
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        utterance.rate = rate
+        do {
+            try configureAudioSession(forPlayback: true)
+        } catch {
+            print("Error configuring audio session: \(error.localizedDescription)")
+        }
+        speechSynthesizer.speak(utterance)
+    }
+
     func stopTextToSpeech() {
         speechSynthesizer.stopSpeaking(at: .immediate)
     }

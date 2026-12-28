@@ -30,8 +30,8 @@ struct LimitedDictionary {
 
 struct LanguagePicker: View {
     var title = "Select the main language of this book"
-    @Environment(\.presentationMode) var presentationMode
-    @StateObject var viewModel: BookSettingsViewModel
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var viewModel: BookSettingsViewModel
     
     @State private var recentSelections = LimitedDictionary(limit: 5)
     @State private var recentlySelectedLanguages: [Locale] = []
@@ -52,13 +52,13 @@ struct LanguagePicker: View {
 
     func setRecentLangSelection(selected: Locale) {
         recentSelections.push(value: selected.identifier)
-        DispatchQueue.global(qos: .background).async {
+        DispatchQueue.global(qos: .utility).async {
             UserDefaults.standard.set(self.recentSelections.values, forKey: "recentSelections")
         }
     }
     
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack {
                 Text(title)
                     .font(.title2)
@@ -70,7 +70,7 @@ struct LanguagePicker: View {
                             ForEach(recentlySelectedLanguages, id: \.identifier) { language in
                                 Button(action: {
                                     viewModel.onSelectLanguage(language: language)
-                                    presentationMode.wrappedValue.dismiss()
+                                    dismiss()
                                 }) {
                                     HStack {
                                         Text(languageString(locale: language))
@@ -93,7 +93,7 @@ struct LanguagePicker: View {
                             Button(action: {
                                 viewModel.onSelectLanguage(language: language)
                                 setRecentLangSelection(selected: language)
-                                presentationMode.wrappedValue.dismiss()
+                                dismiss()
                             }) {
                                 HStack {
                                     Text(languageString(locale: language))
@@ -111,9 +111,6 @@ struct LanguagePicker: View {
                 }
                 .listStyle(.grouped)
             }
-            .task {
-                
-            }
             .onAppear {
                 let uniqueLanguageIdentifiers = Set(AVSpeechSynthesisVoice.speechVoices().map { $0.language })
                 self.supportedLanguages = uniqueLanguageIdentifiers.map { Locale(identifier: $0) }
@@ -123,9 +120,14 @@ struct LanguagePicker: View {
                 recentlySelectedLanguages = recentOptions()
                 untestedLanguages = supportedLanguages.sorted { languageString(locale: $0) < languageString(locale: $1) }
             }
-            .navigationBarItems(trailing: Button("Cancel") {
-                presentationMode.wrappedValue.dismiss()
-            }.font(UIConfig.buttonFont).tint(.accentColor))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
         }.accentColor(Color("AccentColor"))
     }
 }

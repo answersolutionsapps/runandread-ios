@@ -13,7 +13,7 @@ struct HorizontalPageListView: View {
     let onPageChanged: (Int) -> Void
     
     var body: some View {
-        GeometryReader { geometry in
+        ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
                     ForEach(0..<totalPages, id: \.self) { pageIndex in
@@ -23,35 +23,26 @@ struct HorizontalPageListView: View {
                         }) {
                             Text("\(pageIndex + 1)")
                                 .font(.headline)
-                                .frame(width: 44, height: 44)
+                                .frame(minWidth: 44, minHeight: 44)
                                 .background(selectedPage == pageIndex ? .primary : Color.gray)
                                 .foregroundColor(.surface)
                         }
                         .padding(.vertical, 10)
+                        .id(pageIndex)
+                        .accessibilityLabel("Page \(pageIndex + 1)")
+                        .accessibilityAddTraits(selectedPage == pageIndex ? .isSelected : [])
                     }
                 }
                 .padding(.horizontal)
-                .onAppear {
-                    // Detect the first visible item when the view appears
-                    let firstVisibleItem = calculateFirstVisibleItem(in: geometry)
-                    selectedPage = firstVisibleItem
-                    onPageChanged(firstVisibleItem)
-                }
-                .onChange(of: geometry.frame(in: .global).origin.x) { _ in
-                    let firstVisibleItem = calculateFirstVisibleItem(in: geometry)
-                    selectedPage = firstVisibleItem
-                    onPageChanged(firstVisibleItem)
-                }
+            }
+            .onAppear {
+                // Keep the chosen page in view. The selection itself only changes on a tap:
+                // it used to be recomputed from the view's position on screen, which reset
+                // the start page whenever the layout moved (rotation, iPad or Duo resize).
+                proxy.scrollTo(selectedPage, anchor: .center)
             }
         }
-        .frame(height: 60)
-    }
-    
-    private func calculateFirstVisibleItem(in geometry: GeometryProxy) -> Int {
-        let offset = geometry.frame(in: .global).origin.x
-        let itemWidth = 50.0 // button width + spacing (if any)
-        let firstVisibleIndex = Int(offset / itemWidth)
-        return max(0, firstVisibleIndex)
+        .frame(height: 64)
     }
 }
 

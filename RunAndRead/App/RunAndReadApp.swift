@@ -31,19 +31,7 @@ struct RunAndReadApp: App {
     }
 
     private func handleOpenFile(_ url: URL) {
-        print("App opened with file: \(url)")
-        let needTo = url.startAccessingSecurityScopedResource()
-
-        let resolvedURL = NSURLComponents(url: url, resolvingAgainstBaseURL: true)?.url
-        if needTo {
-            // Accessing security-scoped resource succeeded
-            if let resolvedURL {
-                bookManager.openedFilePath = resolvedURL
-            }
-        } else {
-            if let resolvedURL {
-                bookManager.openedFilePath = resolvedURL
-            }
-        }
+        // The library screen picks this up and imports it once.
+        bookManager.openedFilePath = url
     }
 }

@@ -61,52 +61,13 @@ class BookSettingsViewModel: ObservableObject {
     
     func onSelectVoice(voice: AVSpeechSynthesisVoice) {
         selectedVoice = voice
-        if let voiceRate = bookManager.currentBook?.voiceRate {
-            if (bookManager.currentBook is AudioBook) {
-                defaultVoiceRate = voiceRate
-            } else {
-                defaultVoiceRate = voiceRate.speedToPlaybackRate()
-            }
-        } else {
-            defaultVoiceRate = voiceRateDefault()
-        }
     }
     
     func onSelectLanguage(language: Locale) {
         selectedLanguage = language
-        if let voiceRate = bookManager.currentBook?.voiceRate {
-            if (bookManager.currentBook is AudioBook) {
-                defaultVoiceRate = voiceRate
-            } else {
-                defaultVoiceRate = voiceRate.speedToPlaybackRate()
-            }
-        } else {
-            defaultVoiceRate = voiceRateDefault()
-        }
         
-        var availableVoices: [AVSpeechSynthesisVoice] {
-            let all = AVSpeechSynthesisVoice.speechVoices().filter {
-                if let voice_lang = $0.language.split(separator: "-").first {
-                    return selectedLanguage.identifier.hasPrefix(voice_lang)
-                }
-                return false
-            }
-            
-            return all.sorted { v1, v2 in
-                func rank(_ voice: AVSpeechSynthesisVoice) -> Int {
-                    if voice.quality == .premium {
-                        return 1
-                    } else if voice.quality == .enhanced {
-                        return 2
-                    } else {
-                        return 3
-                    }
-                }
-                return rank(v1) < rank(v2)
-            }
-        }
-        if availableVoices.isEmpty == false, let firstVoice = availableVoices.first {
-            selectedVoice = firstVoice
+        if let best = VoiceCatalog.bestVoice(for: language) {
+            selectedVoice = best
         }
     }
     
@@ -130,8 +91,16 @@ class BookSettingsViewModel: ObservableObject {
     }
 
     func loadSelectedVoice() {
+        if bookManager.currentBook == nil, let detected = bookManager.detectedLanguage {
+            // New book: start with the language the text is written in.
+            selectedLanguage = detected
+        }
         if let book =  bookManager.currentBook as? Book {
             selectedVoice = book.voice
+        } else if let best = VoiceCatalog.bestVoice(for: selectedLanguage) {
+            // A new book starts with the best voice installed for its language,
+            // not with the compact system default.
+            selectedVoice = best
         }
         if let voiceRate = bookManager.currentBook?.voiceRate {
             if (bookManager.currentBook is AudioBook) {
@@ -172,6 +141,7 @@ class BookSettingsViewModel: ObservableObject {
 
     func saveBook() {
         audioPlayer?.stop()
+        simplePlayer.stopTextToSpeech()
         let safeIndex = min(selectedPart, contextText.count)
         if let book = bookManager.currentBook as? Book {
             book.title = title
@@ -179,13 +149,20 @@ class BookSettingsViewModel: ObservableObject {
             book.language = selectedLanguage
             book.voice = selectedVoice
             book.voiceRate = defaultVoiceRate.playbackRateToSpeed()
-            book.text = Array(contextText.suffix(from: safeIndex))
+            // "Start from page N" on an existing book moves the reading position.
+            // It used to delete every earlier page for good and left the saved
+            // position and bookmarks pointing at the wrong words.
+            if safeIndex > 0 {
+                book.lastPosition = book.text.prefix(safeIndex).reduce(0) { count, page in
+                    count + page.cleanedForTTS().components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.count
+                }
+            }
 
             bookManager.saveBookToLibrary(book: book) { result in
                 switch result {
                 case .success(let fileURL):
                     print("Book saved successfully at: \(fileURL.path)")
-                    self.path.append(AppScreen.player)
+                    self.showPlayer()
                 case .failure(let error):
                     print("Failed to save book: \(error.localizedDescription)")
                 }
@@ -200,7 +177,7 @@ class BookSettingsViewModel: ObservableObject {
                 switch result {
                 case .success(let fileURL):
                     print("Book saved successfully at: \(fileURL.path)")
-                    self.path.append(AppScreen.player)
+                    self.showPlayer()
                 case .failure(let error):
                     print("Failed to save book: \(error.localizedDescription)")
                 }
@@ -225,7 +202,7 @@ class BookSettingsViewModel: ObservableObject {
                     case .success(let fileURL):
                         print("Book saved successfully at: \(fileURL.path)")
                         self.bookManager.saveCurrentBook(book: book) {
-                            self.path.append(AppScreen.player)
+                            self.showPlayer()
                         }
                     case .failure(let error):
                         print("Failed to save book: \(error.localizedDescription)")
@@ -238,9 +215,7 @@ class BookSettingsViewModel: ObservableObject {
                         language: selectedLanguage,
                         voiceIdentifier: selectedVoice.identifier,
                         voiceRate: defaultVoiceRate.playbackRateToSpeed(),
-                        text: Array(contextText.suffix(from: safeIndex).map {
-                            "\($0). "
-                        }),
+                        text: Array(contextText.suffix(from: safeIndex).map(Self.asSpokenPage)),
                         lastPosition: 0,
                         bookmarks: []
                 )
@@ -250,7 +225,7 @@ class BookSettingsViewModel: ObservableObject {
                     case .success(let fileURL):
                         print("Book saved successfully at: \(fileURL.path)")
                         self.bookManager.saveCurrentBook(book: book) {
-                            self.path.append(AppScreen.player)
+                            self.showPlayer()
                         }
                     case .failure(let error):
                         print("Failed to save book: \(error.localizedDescription)")
@@ -259,6 +234,20 @@ class BookSettingsViewModel: ObservableObject {
             }
             
         }
+    }
+
+    /// Ends a page with a pause for the voice. A page that already ends with punctuation
+    /// is left alone: adding a period gave "at last?." and "a wife..".
+    static func asSpokenPage(_ page: String) -> String {
+        let trimmed = page.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = trimmed.unicodeScalars.last else { return page }
+        return CharacterSet.punctuationCharacters.contains(last) ? "\(trimmed) " : "\(trimmed). "
+    }
+
+    /// Library with the player on top. The player that may already be there is reused,
+    /// so saving settings again and again does not pile up screens.
+    private func showPlayer() {
+        path = NavigationPath([AppScreen.home, AppScreen.player])
     }
 
     func loadBookData(isPreview: Bool = false) {
@@ -281,7 +270,7 @@ class BookSettingsViewModel: ObservableObject {
             title = bookManager.titleData
             author = bookManager.authorData
             
-            if let fileURL = bookManager.audioPath {
+            if bookManager.audioPath != nil {
                 contextParts = bookManager.plainTextPartData
                 textPreview = currentTextPart(parts: bookManager.plainTextPartData)
             } else {
@@ -319,6 +308,7 @@ class BookSettingsViewModel: ObservableObject {
 
     func onCancel() {
         audioPlayer?.stop()
+        simplePlayer.stopTextToSpeech()
         path.removeLast()
     }
 
@@ -374,9 +364,18 @@ class BookSettingsViewModel: ObservableObject {
         }
     }
     
-    func onPlayPauseText2(rate: Float = 0.5) {
-        let text = textPreview.substringTwoSentences()
-        simplePlayer.startTextToSpeech(text: text, voice: selectedVoice, rate: rate)
+    /// Speaks a short sample with the selected voice at the book's rate.
+    /// Always restarts, so tapping another voice switches the sample right away.
+    func playVoicePreview() {
+        var text = textPreview.substringTwoSentences()
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 3 {
+            text = title
+        }
+        simplePlayer.previewText(text: text, voice: selectedVoice, rate: defaultVoiceRate)
+    }
+
+    func stopVoicePreview() {
+        simplePlayer.stopTextToSpeech()
     }
 
     //---Delete

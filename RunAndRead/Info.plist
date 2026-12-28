@@ -8,12 +8,11 @@
 			<key>CFBundleTypeName</key>
 			<string>Text Files</string>
 			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
+			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>public.text</string>
 				<string>public.plain-text</string>
 			</array>
 		</dict>
@@ -41,56 +40,49 @@
 				<string>com.adobe.pdf</string>
 			</array>
 		</dict>
-        <dict>
-            <key>CFBundleTypeName</key>
-            <string>Run and Read File</string>
-            <key>LSHandlerRank</key>
-            <string>Owner</string>
-            <key>LSItemContentTypes</key>
-            <array>
-                <string>com.answersolutions.randr</string>
-            </array>
-        </dict>
-	</array>
-	<key>UIActivityItems</key>
-	<array>
 		<dict>
-			<key>UIItemContentTypes</key>
+			<key>CFBundleTypeName</key>
+			<string>Run and Read File</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
 			<array>
-				<string>public.plain-text</string>
-				<string>org.idpf.epub</string>
-				<string>public.randr</string>
+				<string>com.answersolutions.randr</string>
 			</array>
 		</dict>
 	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
-    <key>UTExportedTypeDeclarations</key>
-    <array>
-        <dict>
-            <key>UTTypeIdentifier</key>
-            <string>com.answersolutions.randr</string>
-            <key>UTTypeDescription</key>
-            <string>Run and Read Archive</string>
-            <key>UTTypeConformsTo</key>
-            <array>
-                <string>public.data</string>
-                <string>public.archive</string>
-            </array>
-            <key>UTTypeTagSpecification</key>
-            <dict>
-                <key>public.filename-extension</key>
-                <array>
-                    <string>randr</string>
-                </array>
-                <key>public.mime-type</key>
-                <string>application/x-randr</string>
-            </dict>
-        </dict>
-    </array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.archive</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Run and Read Archive</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.answersolutions.randr</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>randr</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>application/x-randr</string>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

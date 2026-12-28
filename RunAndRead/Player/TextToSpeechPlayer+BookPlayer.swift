@@ -10,8 +10,8 @@ import Foundation
 
 extension TextToSpeechPlayer: BookPlayer {
     func definePosition(value: Int, updateLabel: ((String) -> Void)?) {
-        onPrepareForPlayFromNewPosition()
-        defineCurrentWordIndex(value: value, updateLabel: updateLabel)
+        jump(to: value)
+        updateLabel?(elapsedTimeLabel())
     }
 
     func generateBookmarks(for book: RunAndReadBook) {
