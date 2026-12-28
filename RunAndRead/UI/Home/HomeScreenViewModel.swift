@@ -13,6 +13,7 @@ import Combine
 class HomeScreenViewModel: ObservableObject {
     
     @Published var showFilePicker = false
+    @Published var showArticleImport = false
     @Published var searchText = "" {
         didSet {
             updateFilteredBooks() // Recalculate filtered books when searchText changes
@@ -76,36 +77,20 @@ class HomeScreenViewModel: ObservableObject {
 //        }
 //    }
 
-    func handleClipboard() {
-        if let text = UIPasteboard.general.string {
-            bookManager.plainTextData = [text, ". Narrated by Run and Read!"]
+    /// The library came on screen. Closing a book may have started a load just before.
+    func onLibraryAppear() {
+        if !bookManager.isLibraryLoading {
+            loadBooks()
         }
     }
-    
-    func handleClipboardWebLink() {
-        if let text = UIPasteboard.general.string, let url = URL(string: text) {
-            bookManager.loadText2(from: url) { bookFile, error in
-                guard let bookFile = bookFile else {
-                    DispatchQueue.main.async {
-                        self.errorMessage = error
-                        self.showErrorMessage = true
-                        self.bookManager.inProgress = false
-                    }
-                    return
-                }
-                
-                self.bookManager.plainTextData = bookFile.content
-                self.bookManager.plainTextData.append(". This text has been narrated by the Run and Read app! We hope you enjoyed listening!")
-                
-                self.bookManager.titleData = bookFile.title
-                self.bookManager.authorData = bookFile.author
-                DispatchQueue.main.async {
-                    self.showFilePicker = false
-                }
-            }
-        }
+
+    /// Fires when the open book is closed. When the app starts straight in the player, the
+    /// library under it has already appeared and does not appear again on the way back, so
+    /// it kept showing the old position and length.
+    var closedBook: AnyPublisher<Void, Never> {
+        bookManager.$currentBook.dropFirst().filter { $0 == nil }.map { _ in }.eraseToAnyPublisher()
     }
-    
+
     /// Fires when "Open in" hands a file to the app.
     var openedFile: AnyPublisher<URL, Never> {
         bookManager.$openedFilePath.compactMap { $0 }.receive(on: DispatchQueue.main).eraseToAnyPublisher()
@@ -252,6 +237,13 @@ class HomeScreenViewModel: ObservableObject {
         path.append(AppScreen.newBook)
     }
     
+    func onArticleSelected(_ article: Article) {
+        showArticleImport = false
+        startNewBook()
+        bookManager.defineTextBookFields(bookFile: article.bookFile)
+        path.append(AppScreen.newBook)
+    }
+
     func onShowAbout() {
         self.path.append(AppScreen.about)
     }

@@ -71,11 +71,6 @@ enum ExtractionError: LocalizedError {
 
 class FileTextExtractor {
 
-    // MARK: - Issue 3 fix: replaced DispatchSemaphore+dataTask with async URLSession.data(from:)
-    static func extractTextFromWeb(from fileURL: URL) async throws -> BookFile {
-        return try await extractTextFromHTML(url: fileURL)
-    }
-
     static func extractText(from fileURL: URL) async throws -> BookFile {
         // A file opened in place from Files or another app is only readable inside this scope.
         let scoped = fileURL.startAccessingSecurityScopedResource()
@@ -321,62 +316,6 @@ class FileTextExtractor {
                 title: title,
                 author: author,
                 content: content, audioPath: "", text: [],
-                language: "en_US",
-                rate: 1.0,
-                voice: "Unknown",
-                model: "Unknown",
-                book_source: "Unknown"
-        )
-    }
-
-    // MARK: - Issue 3 fix: replaced DispatchSemaphore + dataTask with async URLSession.data(from:)
-    static func extractTextFromHTML(url: URL) async throws -> BookFile {
-        let (data, _) = try await URLSession.shared.data(from: url)
-
-        let htmlContent: String
-        if let decoded = String(data: data, encoding: .utf8) {
-            htmlContent = decoded
-        } else {
-            htmlContent = String(data: data, encoding: .isoLatin1) ?? ""
-        }
-
-        if htmlContent.isEmpty {
-            print("Failed to decode HTML content.")
-            return BookFile(
-                title: "Unknown", author: "Unknown", content: [],
-                audioPath: "", text: [], language: "en_US",
-                rate: 1.0, voice: "Unknown", model: "Unknown", book_source: "Unknown"
-            )
-        }
-
-        var content = [String]()
-        var title = "Unknown"
-        var author = "Unknown"
-
-        do {
-            let document = try SwiftSoup.parse(htmlContent)
-            let parsedTitle = try document.title()
-            if !parsedTitle.isEmpty { title = parsedTitle }
-            let parsedAuthor = try document.select("meta[name=author]").attr("content")
-            if !parsedAuthor.isEmpty { author = parsedAuthor }
-            content = try document
-                    .select("p,h1,h2,h3,h4,h5,h6,pre")
-                    .compactMap {
-                        try? $0.text().trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
-                    .filter {
-                        !$0.isEmpty
-                    }
-        } catch {
-            print("Failed to parse HTML: \(error.localizedDescription)")
-        }
-
-        return BookFile(
-                title: title,
-                author: author,
-                content: content,
-                audioPath: "",
-                text: [],
                 language: "en_US",
                 rate: 1.0,
                 voice: "Unknown",

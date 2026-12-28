@@ -24,20 +24,26 @@ struct SpeechSpeedSelector: View {
         VStack(alignment: .center) {
             Text("Speech Rate")
                     .font(.headline)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(speeds, id: \.self) { speed in
-                        Text(String(format: "%.2f", speed))
-                                .font(.headline)
-                                .frame(width: 50, height: 50)
-                                .background(selectedSpeed == speed ? .accentColor : Color.gray.opacity(0.3))
-                                .foregroundColor(selectedSpeed == speed ? .surface : .primary)
-                                .cornerRadius(0)
-                                .onTapGesture {
-                                    selectedSpeed = speed
-                                    onSpeedSelected(speed)
-                                }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(speeds, id: \.self) { speed in
+                            Text(String(format: "%.2f", speed))
+                                    .font(.headline)
+                                    .frame(width: 50, height: 50)
+                                    .background(selectedSpeed == speed ? .accentColor : Color.gray.opacity(0.3))
+                                    .foregroundColor(selectedSpeed == speed ? .surface : .primary)
+                                    .cornerRadius(0)
+                                    .onTapGesture {
+                                        selectedSpeed = speed
+                                        onSpeedSelected(speed)
+                                    }
+                                    .id(speed)
+                        }
                     }
+                }
+                .onAppear {
+                    proxy.scrollTo(selectedSpeed, anchor: .center)
                 }
             }
         }

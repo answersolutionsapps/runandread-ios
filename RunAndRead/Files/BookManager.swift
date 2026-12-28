@@ -368,20 +368,25 @@ class BookManager: ObservableObject {
 
     // MARK: - Reading progress
 
-    // Position and bookmarks live in a small file next to the library, so they can be
-    // saved often while a book plays. The book file itself holds the whole text (up to
+    // Position, bookmarks and speed live in a small file next to the library, so they can
+    // be saved often while a book plays. The book file itself holds the whole text (up to
     // a few MB) and is only rewritten when the book is edited.
     private struct BookProgress: Codable {
         let lastPosition: Int
         let bookmarks: [Bookmark]
         let created: Date
+        // Missing in files saved before the player had its own speed control.
+        let voiceRate: Float?
     }
+
+    // One queue for these files: saves land in order, and a load that follows a save sees it.
+    private let progressQueue = DispatchQueue(label: "com.answersolutions.runandread.progress", qos: .userInitiated)
 
     private func progressFilePath(for bookId: String) -> URL {
         progressFolderPath.appendingPathComponent("\(bookId).json")
     }
 
-    /// Saves the current book's position and bookmarks. Call on the main thread.
+    /// Saves the current book's position, bookmarks and speed. Call on the main thread.
     /// With `throttled`, does nothing if the last save was under 15 seconds ago.
     func saveProgress(throttled: Bool = false) {
         guard let book = currentBook else { return }
@@ -390,9 +395,9 @@ class BookManager: ObservableObject {
         }
         lastProgressSave = Date()
         // Snapshot on the main thread, write off it: the book keeps changing while it plays.
-        let snapshot = BookProgress(lastPosition: book.lastPosition, bookmarks: book.bookmarks, created: book.created)
+        let snapshot = BookProgress(lastPosition: book.lastPosition, bookmarks: book.bookmarks, created: book.created, voiceRate: book.voiceRate)
         let url = progressFilePath(for: book.id)
-        DispatchQueue.global(qos: .utility).async {
+        progressQueue.async {
             do {
                 let data = try JSONEncoder().encode(snapshot)
                 try FileIO.writeAtomic(data: data, to: url)
@@ -404,18 +409,25 @@ class BookManager: ObservableObject {
 
     private func applySavedProgress(to book: any RunAndReadBook) {
         let url = progressFilePath(for: book.id)
-        guard fileManager.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url),
+        let saved = progressQueue.sync {
+            fileManager.fileExists(atPath: url.path) ? try? Data(contentsOf: url) : nil
+        }
+        guard let data = saved,
               let progress = try? JSONDecoder().decode(BookProgress.self, from: data) else {
             return
         }
         book.lastPosition = progress.lastPosition
         book.bookmarks = progress.bookmarks
         book.created = progress.created
+        if let voiceRate = progress.voiceRate {
+            book.voiceRate = voiceRate
+        }
     }
 
     private func deleteSavedProgress(for bookId: String) {
-        try? fileManager.removeItem(at: progressFilePath(for: bookId))
+        progressQueue.sync {
+            try? fileManager.removeItem(at: progressFilePath(for: bookId))
+        }
     }
 
     func persist(completion: @escaping (Result<URL, Error>) -> Void) {
@@ -437,7 +449,7 @@ class BookManager: ObservableObject {
             book.author = author
             book.language = language
             book.voice = voice
-            book.voiceRate = voiceRate
+            book.applySettingsRate(voiceRate)
             
             saveBookToLibrary(book: book) { _ in
                 onSave()
@@ -445,7 +457,7 @@ class BookManager: ObservableObject {
         } else if let audioBook = library[index] as? AudioBook {
             audioBook.title = title
             audioBook.author = author
-            audioBook.voiceRate = voiceRate
+            audioBook.applySettingsRate(voiceRate)
             saveAudioBookToLibrary(book: audioBook) { _ in
                 onSave()
             }
@@ -523,20 +535,6 @@ class BookManager: ObservableObject {
                 await MainActor.run { onLoaded(bookFile, nil) }
             } catch {
                 let message = error.localizedDescription
-                await MainActor.run { onLoaded(nil, message) }
-            }
-        }
-    }
-
-    func loadText2(from fileURL: URL, onLoaded: @escaping (BookFile?, String?) -> Void) {
-        inProgress = true
-        Task.detached(priority: .userInitiated) {
-            do {
-                let bookFile = try await FileTextExtractor.extractTextFromWeb(from: fileURL)
-                await MainActor.run { onLoaded(bookFile, nil) }
-            } catch {
-                let message = "Error extracting text: \(error)"
-                print(message)
                 await MainActor.run { onLoaded(nil, message) }
             }
         }

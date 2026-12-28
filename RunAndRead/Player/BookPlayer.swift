@@ -22,6 +22,11 @@ protocol BookPlayer {
     func definePosition(value: Int, updateLabel: ((String) -> Void)?)
     func updateProgress()
 
+    // Speed, 1.0 is normal. Takes effect right away and keeps the play/pause state.
+    func setSpeed(_ newSpeed: Float)
+    /// Length of the whole book at the current speed.
+    var totalTimeString: String { get }
+
     // Bookmarks and metadata helpers
     func generateBookmarks(for book: any RunAndReadBook)
 }

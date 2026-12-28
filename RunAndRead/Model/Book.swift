@@ -13,7 +13,10 @@ protocol RunAndReadBook: Identifiable, Codable, Hashable, ObservableObject {
     var title: String { get }
     var author: String { get }
     var language: Locale { get set }
+    /// The speed the book is played at.
     var voiceRate: Float { get set }
+    /// The speed chosen in settings. The player can leave it and return to it.
+    var settingsRate: Float { get set }
     var lastPosition: Int { get set } // Position for resuming
     var created: Date { get set }
     var bookmarks: [Bookmark] { get set }
@@ -26,6 +29,16 @@ protocol RunAndReadBook: Identifiable, Codable, Hashable, ObservableObject {
     var totalTime: String { get }
     var progressTime: String { get }
     var isCalculating: Bool { get }
+}
+
+extension RunAndReadBook {
+    /// Saves the speed from settings. A changed one is also the speed to play at. An unchanged
+    /// one leaves the speed set in the player alone, for example when only the title was edited.
+    func applySettingsRate(_ rate: Float) {
+        guard rate != settingsRate else { return }
+        settingsRate = rate
+        voiceRate = rate
+    }
 }
 
 enum BookPlayerType: String, Codable {
@@ -62,6 +75,7 @@ class Book: RunAndReadBook {
     var language: Locale
     var voice: AVSpeechSynthesisVoice
     var voiceRate: Float
+    var settingsRate: Float
     var text: [String]
     var lastPosition: Int //index in the array of all words
     var created: Date
@@ -91,6 +105,7 @@ class Book: RunAndReadBook {
                      AVSpeechSynthesisVoice.speechVoices().first ??
                      AVSpeechSynthesisVoice()
         self.voiceRate = voiceRate
+        self.settingsRate = voiceRate
         self.text = text
         self.lastPosition = lastPosition
         self.created = created
@@ -128,6 +143,7 @@ class Book: RunAndReadBook {
                 AVSpeechSynthesisVoice()
         
         voiceRate = try container.decode(Float.self, forKey: .voiceRate)
+        settingsRate = voiceRate
         text = try container.decode([String].self, forKey: .text)
         lastPosition = try container.decode(Int.self, forKey: .lastPosition)
         created = try container.decode(Date.self, forKey: .created)
@@ -146,7 +162,8 @@ class Book: RunAndReadBook {
         try container.encode(author, forKey: .author)
         try container.encode(language.identifier, forKey: .language)
         try container.encode(voice.identifier, forKey: .voiceIdentifier)
-        try container.encode(voiceRate, forKey: .voiceRate)
+        // The speed set in the player is saved with the reading progress.
+        try container.encode(settingsRate, forKey: .voiceRate)
         try container.encode(text, forKey: .text)
         try container.encode(lastPosition, forKey: .lastPosition)
         try container.encode(created, forKey: .created)

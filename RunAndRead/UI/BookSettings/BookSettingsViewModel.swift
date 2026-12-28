@@ -102,7 +102,7 @@ class BookSettingsViewModel: ObservableObject {
             // not with the compact system default.
             selectedVoice = best
         }
-        if let voiceRate = bookManager.currentBook?.voiceRate {
+        if let voiceRate = bookManager.currentBook?.settingsRate {
             if (bookManager.currentBook is AudioBook) {
                 defaultVoiceRate = voiceRate
             } else {
@@ -148,7 +148,7 @@ class BookSettingsViewModel: ObservableObject {
             book.author = author
             book.language = selectedLanguage
             book.voice = selectedVoice
-            book.voiceRate = defaultVoiceRate.playbackRateToSpeed()
+            book.applySettingsRate(defaultVoiceRate.playbackRateToSpeed())
             // "Start from page N" on an existing book moves the reading position.
             // It used to delete every earlier page for good and left the saved
             // position and bookmarks pointing at the wrong words.
@@ -158,7 +158,8 @@ class BookSettingsViewModel: ObservableObject {
                 }
             }
 
-            bookManager.saveBookToLibrary(book: book) { result in
+            // With the progress file: it wins over the book file on the next load.
+            bookManager.persist { result in
                 switch result {
                 case .success(let fileURL):
                     print("Book saved successfully at: \(fileURL.path)")
@@ -171,9 +172,10 @@ class BookSettingsViewModel: ObservableObject {
             book.title = title
             book.author = author
 //            book.language = selectedLanguage
-            book.voiceRate = defaultVoiceRate
+            book.applySettingsRate(defaultVoiceRate)
 
-            bookManager.saveAudioBookToLibrary(book: book) { result in
+            // With the progress file: it wins over the book file on the next load.
+            bookManager.persist { result in
                 switch result {
                 case .success(let fileURL):
                     print("Book saved successfully at: \(fileURL.path)")

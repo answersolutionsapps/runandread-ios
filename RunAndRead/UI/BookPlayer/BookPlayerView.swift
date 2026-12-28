@@ -146,7 +146,7 @@ struct BookPlayerView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 20)
 
-            VStack(alignment: .trailing) {
+            HStack(spacing: 16) {
                 Button(action: {
                     viewModel.addBookmark()
                     viewModel.generateBookmarks(book: book)
@@ -156,9 +156,12 @@ struct BookPlayerView: View {
                 }
                         .disabled(!viewModel.isPlaying())
                         .accessibilityLabel("Add a bookmark")
+                SpeedControlView(speed: viewModel.speed, settingsSpeed: viewModel.settingsSpeed) { speed in
+                    viewModel.onSpeedSelected(speed)
+                }
             }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
+                    .padding(.leading, 20)
         }
     }
 
