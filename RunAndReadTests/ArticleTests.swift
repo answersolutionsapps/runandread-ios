@@ -91,6 +91,18 @@ struct ArticleExtractionTests {
         #expect(article.paragraphs.count == 8)
     }
 
+    /// Wikipedia folds every section on a phone; the text is there, only closed.
+    @Test func readsFoldedSections() async throws {
+        let body = String(repeating: "<p>\(sentence)</p>", count: 8)
+        let article = try await extract("""
+            <html><head><title>Folded</title></head><body><main><div>\(body)
+            <h2>History</h2><div hidden="until-found"><p>Folded text. \(sentence)</p>\(body)</div>
+            <div hidden><p>Never shown. \(sentence)</p></div></div></main></body></html>
+            """, address: "https://example.org/wiki/Folded")
+        #expect(article.paragraphs.contains { $0.hasPrefix("Folded text.") })
+        #expect(!article.paragraphs.contains { $0.hasPrefix("Never shown.") })
+    }
+
     @Test func fallsBackWhenTheXMarkersAreGone() async throws {
         let body = (1...8).map { "<p>Paragraph \($0). \(sentence)</p>" }.joined()
         let article = try await extract("<body><main><h1>The Title</h1>\(body)</main></body>",

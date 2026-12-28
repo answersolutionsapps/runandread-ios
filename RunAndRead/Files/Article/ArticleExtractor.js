@@ -142,6 +142,10 @@ function readWithReadability() {
     // Reference lists of an encyclopedia or a paper: minutes of citations.
     page.querySelectorAll('.references, .reflist, [role="doc-endnotes"], [role="doc-bibliography"]')
         .forEach(list => list.remove());
+    // Folded sections, as on the phone version of Wikipedia. Readability drops hidden elements,
+    // but these are part of the article, only closed until the reader taps them.
+    page.querySelectorAll('[hidden="until-found"]')
+        .forEach(section => section.removeAttribute("hidden"));
     const article = new Readability(page).parse();
     if (!article) {
         return null;
