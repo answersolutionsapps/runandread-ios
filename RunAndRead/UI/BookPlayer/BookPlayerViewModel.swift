@@ -20,6 +20,7 @@ class BookPlayerViewModel: ObservableObject {
     @Published var isLoading: Bool = true
     @Published var isPlayingFlag: Bool = false
     @Published private(set) var speed: Float = 1.0
+    @Published private(set) var settingsSpeed: Float = 1.0
 
     private var bookManager: BookManager
     private var bookPlayer: BookPlayer?
@@ -39,6 +40,7 @@ class BookPlayerViewModel: ObservableObject {
                     let tts = TextToSpeechPlayer()
                     self.bookPlayer = tts
                     self.speed = b.voiceRate
+                    self.settingsSpeed = b.settingsRate
                     tts.onPlayingChanged = { [weak self] playing in
                         self?.playingChanged(playing)
                     }
@@ -80,6 +82,7 @@ class BookPlayerViewModel: ObservableObject {
                     let audio = AudioBookPlayer()
                     self.bookPlayer = audio
                     self.speed = b.voiceRate
+                    self.settingsSpeed = b.settingsRate
                     audio.onPlayingChanged = { [weak self] playing in
                         self?.playingChanged(playing)
                     }
@@ -235,7 +238,7 @@ class BookPlayerViewModel: ObservableObject {
         bookPlayer?.fastForward()
     }
 
-    /// The new speed is heard right away and kept for this book, like the one in settings.
+    /// The new speed is heard right away and kept for this book. The speed in settings stays.
     @MainActor func onSpeedSelected(_ newSpeed: Float) {
         guard !isLoading, newSpeed != speed,
               let bookPlayer, let book = bookManager.currentBook else { return }

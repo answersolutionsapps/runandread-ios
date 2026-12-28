@@ -449,7 +449,7 @@ class BookManager: ObservableObject {
             book.author = author
             book.language = language
             book.voice = voice
-            book.voiceRate = voiceRate
+            book.applySettingsRate(voiceRate)
             
             saveBookToLibrary(book: book) { _ in
                 onSave()
@@ -457,7 +457,7 @@ class BookManager: ObservableObject {
         } else if let audioBook = library[index] as? AudioBook {
             audioBook.title = title
             audioBook.author = author
-            audioBook.voiceRate = voiceRate
+            audioBook.applySettingsRate(voiceRate)
             saveAudioBookToLibrary(book: audioBook) { _ in
                 onSave()
             }

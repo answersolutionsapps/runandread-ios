@@ -112,8 +112,34 @@ struct SpeedTests {
     }
 
     @Test func labelsDropUselessZeros() {
-        let labels = SpeechSpeedSelector.speeds.map { SpeedStripView.label(for: $0, locale: Locale(identifier: "en_US")) }
+        let labels = SpeechSpeedSelector.speeds.map { SpeedControlView.label(for: $0, locale: Locale(identifier: "en_US")) }
         #expect(labels == ["0.25×", "0.5×", "0.75×", "0.9×", "1×", "1.1×", "1.25×", "1.5×", "2×"])
+    }
+
+    @Test func tappingGoesThroughEverySpeedAndStartsOver() {
+        var speed: Float = 1.0
+        var visited: [Float] = []
+        for _ in SpeechSpeedSelector.speeds {
+            speed = SpeedControlView.speed(after: speed)
+            visited.append(speed)
+        }
+        #expect(visited == [1.1, 1.25, 1.5, 2.0, 0.25, 0.5, 0.75, 0.9, 1.0])
+        // A speed that is not on the list, from an imported audiobook.
+        #expect(SpeedControlView.speed(after: 1.3) == 1.5)
+    }
+
+    @Test func thePlayerSpeedDoesNotReplaceTheOneInSettings() throws {
+        let book = Book(title: "T", author: "A", language: Locale(identifier: "en-US"), voiceIdentifier: nil,
+                        voiceRate: 1.25, text: ["word"], lastPosition: 0, bookmarks: [])
+        book.voiceRate = 2.0
+        book.applySettingsRate(1.25)
+        #expect(book.voiceRate == 2.0)
+        let saved = try JSONDecoder().decode(Book.self, from: JSONEncoder().encode(book))
+        #expect(saved.settingsRate == 1.25)
+
+        book.applySettingsRate(1.5)
+        #expect(book.settingsRate == 1.5)
+        #expect(book.voiceRate == 1.5)
     }
 
     @MainActor @Test func changingTheSpeedOfTheVoiceKeepsThePlaceAndUpdatesTheTimes() {

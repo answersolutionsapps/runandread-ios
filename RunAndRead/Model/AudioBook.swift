@@ -78,6 +78,7 @@ class AudioBook: RunAndReadBook {
     var author: String
     var language: Locale
     var voiceRate: Float
+    var settingsRate: Float
     var lastPosition: Int // Seconds in an audiobook
     var created: Date
     var bookmarks: [Bookmark]
@@ -109,6 +110,7 @@ class AudioBook: RunAndReadBook {
         self.author = author
         self.language = language
         self.voiceRate = voiceRate
+        self.settingsRate = voiceRate
         self.lastPosition = lastPosition
         self.created = created
         self.bookmarks = bookmarks
@@ -136,6 +138,7 @@ class AudioBook: RunAndReadBook {
         let languageIdentifier = try container.decode(String.self, forKey: .language)
         language = Locale(identifier: languageIdentifier)
         voiceRate = try container.decode(Float.self, forKey: .voiceRate)
+        settingsRate = voiceRate
         lastPosition = try container.decode(Int.self, forKey: .lastPosition)
         created = try container.decode(Date.self, forKey: .created)
         bookmarks = try container.decode([Bookmark].self, forKey: .bookmarks)
@@ -153,7 +156,8 @@ class AudioBook: RunAndReadBook {
         try container.encode(title, forKey: .title)
         try container.encode(author, forKey: .author)
         try container.encode(language.identifier, forKey: .language)
-        try container.encode(voiceRate, forKey: .voiceRate)
+        // The speed set in the player is saved with the reading progress.
+        try container.encode(settingsRate, forKey: .voiceRate)
         try container.encode(lastPosition, forKey: .lastPosition)
         try container.encode(created, forKey: .created)
         try container.encode(bookmarks, forKey: .bookmarks)

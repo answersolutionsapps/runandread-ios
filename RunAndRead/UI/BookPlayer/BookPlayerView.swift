@@ -156,7 +156,7 @@ struct BookPlayerView: View {
                 }
                         .disabled(!viewModel.isPlaying())
                         .accessibilityLabel("Add a bookmark")
-                SpeedStripView(selectedSpeed: viewModel.speed) { speed in
+                SpeedControlView(speed: viewModel.speed, settingsSpeed: viewModel.settingsSpeed) { speed in
                     viewModel.onSpeedSelected(speed)
                 }
             }
