@@ -191,6 +191,7 @@ class AudioBookPlayer: NSObject, AVAudioPlayerDelegate, ObservableObject {
             let newTime = min(Double(self.elapsedSeconds), player.duration)
             player.currentTime = newTime
             totalTime = player.duration
+            totalTimeString = (player.duration / Double(speed)).formatSecondsToHMS()
             
             let (currentText, currentStartTime, nextStartTime) = getCurrentText(for: self.elapsedSeconds)
             
@@ -330,6 +331,15 @@ class AudioBookPlayer: NSObject, AVAudioPlayerDelegate, ObservableObject {
         updateNowPlayingInfo()
     }
     
+    func setSpeed(_ newSpeed: Float) {
+        guard newSpeed != speed, let player = audioPlayer else { return }
+        speed = newSpeed
+        player.rate = newSpeed
+        totalTimeString = (player.duration / Double(newSpeed)).formatSecondsToHMS()
+        updateProgress(force: true)
+        updateNowPlayingInfo()
+    }
+
     func getProgress() -> Double {
         guard let player = audioPlayer else { return 0 }
         return player.currentTime / player.duration
@@ -377,7 +387,8 @@ class AudioBookPlayer: NSObject, AVAudioPlayerDelegate, ObservableObject {
                 let bookmarkTimeStampSeconds = TimeInterval(book.bookmarks[i].position)
                 let (currentText, currentStartTime, nextStartTime) = self.getCurrentText(for: bookmarkTimeStampSeconds)
                 let title = getCurrentBookmarkText(for: bookmarkTimeStampSeconds, currentText: currentText, currentStartTime: currentStartTime, nextStartTime: nextStartTime ?? currentStartTime + 30000)
-                book.bookmarks[i].text = "\(bookmarkTimeStampSeconds.formatSecondsToHMS()) | \(title)"
+                // Listening time, the same as the labels under the slider.
+                book.bookmarks[i].text = "\((bookmarkTimeStampSeconds / Double(speed)).formatSecondsToHMS()) | \(title)"
             }
         }
     }

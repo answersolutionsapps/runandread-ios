@@ -111,6 +111,31 @@ struct SpeedTests {
         }
     }
 
+    @Test func labelsDropUselessZeros() {
+        let labels = SpeechSpeedSelector.speeds.map { SpeedStripView.label(for: $0, locale: Locale(identifier: "en_US")) }
+        #expect(labels == ["0.25×", "0.5×", "0.75×", "0.9×", "1×", "1.1×", "1.25×", "1.5×", "2×"])
+    }
+
+    @MainActor @Test func changingTheSpeedOfTheVoiceKeepsThePlaceAndUpdatesTheTimes() {
+        let text = Array(repeating: "word", count: 1000).joined(separator: " ")
+        let book = Book(title: "T", author: "A", language: Locale(identifier: "en-US"), voiceIdentifier: nil,
+                        voiceRate: 1.0, text: [text], lastPosition: 500, bookmarks: [])
+        let player = TextToSpeechPlayer()
+        var reported: (time: String, word: Int)?
+        player.setup(currentBook: book, onSetUp: { _, _, _, _, _ in },
+                     progressCallback: { time, word, _, _ in reported = (time, word) },
+                     onAddBookmarkCallback: nil)
+        #expect(player.totalTime == 4999 * Book.SECONDS_PER_CHARACTER)
+
+        player.setSpeed(2.0)
+
+        #expect(player.totalTime == 4999 * Book.SECONDS_PER_CHARACTER / 2)
+        #expect(reported?.word == 500)
+        #expect(reported?.time == (2499 * Book.SECONDS_PER_CHARACTER / 2).formatSecondsToHMS())
+        #expect(!player.isPlaying())
+        player.stop()
+    }
+
     @Test func cleaningKeepsLettersDigitsAndBasicPunctuation() {
         #expect("Hello, «world» — 42!".cleanedForTTS() == "Hello, world  42!")
         #expect("Привет, мир".cleanedForTTS() == "Привет, мир")

@@ -19,6 +19,7 @@ class BookPlayerViewModel: ObservableObject {
     @Published var currentWordIndexInFrame = 0
     @Published var isLoading: Bool = true
     @Published var isPlayingFlag: Bool = false
+    @Published private(set) var speed: Float = 1.0
 
     private var bookManager: BookManager
     private var bookPlayer: BookPlayer?
@@ -37,6 +38,7 @@ class BookPlayerViewModel: ObservableObject {
                 DispatchQueue.main.async {
                     let tts = TextToSpeechPlayer()
                     self.bookPlayer = tts
+                    self.speed = b.voiceRate
                     tts.onPlayingChanged = { [weak self] playing in
                         self?.playingChanged(playing)
                     }
@@ -77,6 +79,7 @@ class BookPlayerViewModel: ObservableObject {
                 DispatchQueue.main.async {
                     let audio = AudioBookPlayer()
                     self.bookPlayer = audio
+                    self.speed = b.voiceRate
                     audio.onPlayingChanged = { [weak self] playing in
                         self?.playingChanged(playing)
                     }
@@ -230,6 +233,22 @@ class BookPlayerViewModel: ObservableObject {
 
     @MainActor func onFastForward() {
         bookPlayer?.fastForward()
+    }
+
+    /// The new speed is heard right away and kept for this book, like the one in settings.
+    @MainActor func onSpeedSelected(_ newSpeed: Float) {
+        guard !isLoading, newSpeed != speed,
+              let bookPlayer, let book = bookManager.currentBook else { return }
+        speed = newSpeed
+        book.voiceRate = newSpeed
+        bookPlayer.setSpeed(newSpeed)
+        currentDurationString = bookPlayer.totalTimeString
+        // Captions start with the listening time, which depends on the speed.
+        for index in book.bookmarks.indices {
+            book.bookmarks[index].text = ""
+        }
+        bookPlayer.generateBookmarks(for: book)
+        bookManager.saveProgress()
     }
 
     @MainActor func playButtonIconName() -> String {

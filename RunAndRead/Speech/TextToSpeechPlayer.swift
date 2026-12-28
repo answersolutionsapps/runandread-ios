@@ -263,10 +263,8 @@ class TextToSpeechPlayer: NSObject, ObservableObject, Sendable {
 
             defineCurrentWordIndex(value: book.lastPosition)
 
-            // Approximate seconds per word based on speech rate
-            self.totalTime = (Double(total) * Book.SECONDS_PER_CHARACTER) / Double(speed)
             self.totalWords = words.count
-            self.totalTimeString = totalTime.formatSecondsToHMS()
+            updateTotalTime()
 
             onSetUp(true, indexToElapsedSeconds().formatSecondsToHMS(), currentWordIndex, currentFrame, currentWordIndexInFrame)
             state = .idle
@@ -405,6 +403,31 @@ class TextToSpeechPlayer: NSObject, ObservableObject, Sendable {
         if synthesizer.isPaused {
             synthesizer.continueSpeaking()
         }
+    }
+
+    func setSpeed(_ newSpeed: Float) {
+        guard newSpeed != speed, !words.isEmpty else { return }
+        speed = newSpeed
+        updateTotalTime()
+        // The rate of an utterance is fixed once it is made, so a new one starts from the
+        // current word: now if the book is being read, or on the next Play if it is paused.
+        if state == .playing {
+            activeUtterance = nil
+            synthesizer.stopSpeaking(at: .immediate)
+            speak(from: currentWordIndex)
+        } else if state == .pause {
+            activeUtterance = nil
+            synthesizer.stopSpeaking(at: .immediate)
+            state = .idle
+        }
+        updateProgress()
+        updateNowPlayingInfo()
+    }
+
+    /// Approximate, from the number of characters and the speed.
+    private func updateTotalTime() {
+        totalTime = elapsedSeconds(atWord: words.count)
+        totalTimeString = totalTime.formatSecondsToHMS()
     }
 
     func generateBookmarks(book: Book) {

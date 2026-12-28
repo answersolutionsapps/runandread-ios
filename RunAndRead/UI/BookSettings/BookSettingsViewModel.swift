@@ -158,7 +158,8 @@ class BookSettingsViewModel: ObservableObject {
                 }
             }
 
-            bookManager.saveBookToLibrary(book: book) { result in
+            // With the progress file: it wins over the book file on the next load.
+            bookManager.persist { result in
                 switch result {
                 case .success(let fileURL):
                     print("Book saved successfully at: \(fileURL.path)")
@@ -173,7 +174,8 @@ class BookSettingsViewModel: ObservableObject {
 //            book.language = selectedLanguage
             book.voiceRate = defaultVoiceRate
 
-            bookManager.saveAudioBookToLibrary(book: book) { result in
+            // With the progress file: it wins over the book file on the next load.
+            bookManager.persist { result in
                 switch result {
                 case .success(let fileURL):
                     print("Book saved successfully at: \(fileURL.path)")
